@@ -2,18 +2,49 @@
   <div class="min-h-screen bg-slate-900 text-slate-200">
     <header class="border-b border-slate-700 px-6 py-4">
       <h1 class="text-2xl font-bold text-cyan-400">SQL 查询可视化与执行计划分析器</h1>
-      <p class="text-sm text-slate-500 mt-1">SQL语法解析 · 执行计划树 · ER图 · 复杂度评分 · 优化建议</p>
+      <p class="text-sm text-slate-500 mt-1">SQL语法解析 · 执行计划树 · ER图 · 复杂度评分 · 场景模板推荐</p>
     </header>
     <div class="flex flex-col lg:flex-row gap-4 p-4">
       <div class="lg:w-2/5 space-y-4">
         <div class="bg-slate-800 rounded-lg p-4 border border-slate-700">
+          <h3 class="text-sm font-bold text-slate-400 mb-3">🎯 场景模板推荐</h3>
+          <div class="grid grid-cols-3 gap-2 mb-3">
+            <button v-for="s in SQL_SCENARIOS" :key="s.id" @click="store.selectScenario(s.id)"
+              :class="['rounded-lg border px-2 py-2 text-xs transition-all',
+                store.activeScenarioId === s.id
+                  ? scenarioActiveClass(s.color)
+                  : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500']">
+              <div class="text-base leading-5">{{ s.icon }}</div>
+              <div class="font-bold mt-0.5">{{ s.name }}</div>
+            </button>
+          </div>
+          <p class="text-[11px] leading-relaxed text-slate-500 bg-slate-900/60 rounded p-2 mb-3">
+            {{ store.activeScenario.goal }}
+          </p>
+          <div v-if="store.recommendationReason" class="text-[11px] flex items-start gap-1.5 bg-cyan-900/30 border border-cyan-700 rounded p-2 mb-3">
+            <span class="text-cyan-400">✨</span>
+            <span class="text-cyan-300">智能识别：{{ store.recommendationReason }}，已切换到「{{ store.activeScenario.name }}」模板</span>
+          </div>
+          <div class="space-y-2">
+            <div v-for="t in store.recommendedTemplates" :key="t.name"
+              class="rounded-lg border border-slate-700 hover:border-cyan-500 bg-slate-900 p-2.5 cursor-pointer transition-all group"
+                  @click="store.applyTemplate(t)">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-200">{{ t.name }}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">{{ t.tag }}</span>
+              </div>
+              <div class="text-[11px] text-slate-500 mt-1">{{ t.description }}</div>
+              <div class="text-[11px] text-cyan-500 opacity-0 group-hover:opacity-100 transition-opacity mt-1">点击载入为 SQL 起手模板 →</div>
+            </div>
+          </div>
+        </div>
+        <div class="bg-slate-800 rounded-lg p-4 border border-slate-700">
           <div class="flex items-center justify-between mb-3">
             <h3 class="text-sm font-bold text-slate-400">SQL 编辑器</h3>
-            <div class="flex gap-2">
-              <select @change="(e) => { store.sql = SQL_TEMPLATES[+(e.target as HTMLSelectElement).value].sql }" class="text-xs bg-slate-900 border border-slate-600 rounded px-2 py-1 text-slate-300">
-                <option v-for="(t, i) in SQL_TEMPLATES" :key="i" :value="i">{{ t.name }}</option>
-              </select>
-            </div>
+            <button @click="store.recommendFromCurrentSQL()"
+              class="text-xs bg-slate-900 border border-slate-600 hover:border-cyan-500 hover:text-cyan-400 rounded px-2 py-1 text-slate-300">
+              ✨ 智能识别场景
+            </button>
           </div>
           <textarea v-model="store.sql" rows="12" class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-sm font-mono text-green-400 focus:outline-none focus:border-cyan-500 resize-none"></textarea>
           <button @click="store.analyze" class="w-full mt-3 py-2 bg-cyan-600 hover:bg-cyan-500 rounded text-sm font-bold">分析查询</button>
@@ -40,7 +71,15 @@
       </div>
       <div class="lg:w-3/5 space-y-4">
         <div v-if="store.parsed" class="bg-slate-800 rounded-lg p-4 border border-slate-700">
-          <h3 class="text-sm font-bold text-slate-400 mb-3">查询解析结果</h3>
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold text-slate-400">查询解析结果</h3>
+            <span class="text-[11px] flex items-center gap-1 bg-slate-900 rounded px-2 py-1 text-slate-400">
+              推荐场景
+              <span :class="['font-bold', scenarioTextClass(detectedScenario.scenario)]">
+                {{ SQL_SCENARIO_MAP[detectedScenario.scenario].icon }} {{ SQL_SCENARIO_MAP[detectedScenario.scenario].name }}
+              </span>
+            </span>
+          </div>
           <div class="grid grid-cols-4 gap-3 text-sm mb-4">
             <div class="bg-slate-900 rounded p-2 text-center"><div class="text-xs text-slate-500 mb-1">类型</div><div class="text-cyan-400 font-bold">{{ store.parsed.type }}</div></div>
             <div class="bg-slate-900 rounded p-2 text-center"><div class="text-xs text-slate-500 mb-1">复杂度</div><div class="font-bold" :class="store.complexityLabel.color">{{ store.complexityLabel.label }}</div></div>
@@ -73,11 +112,26 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, defineComponent, h } from 'vue'
-import { useSQLStore, SQL_TEMPLATES, SCHEMA_TABLES } from './store/sql'
+import { ref, watch, onMounted, defineComponent, h, computed } from 'vue'
+import { useSQLStore, SQL_SCENARIOS, SQL_SCENARIO_MAP, SCHEMA_TABLES, detectScenario, type ScenarioId } from './store/sql'
 
 const store = useSQLStore()
 const erCanvasRef = ref<HTMLCanvasElement | null>(null)
+
+const detectedScenario = computed(() => detectScenario(store.sql, store.parsed))
+
+const SCENARIO_STYLES: Record<string, { active: string; text: string }> = {
+  cyan: { active: 'border-cyan-500 bg-cyan-900/30 text-cyan-300', text: 'text-cyan-400' },
+  violet: { active: 'border-violet-500 bg-violet-900/30 text-violet-300', text: 'text-violet-400' },
+  rose: { active: 'border-rose-500 bg-rose-900/30 text-rose-300', text: 'text-rose-400' },
+}
+
+function scenarioActiveClass(color: string) {
+  return SCENARIO_STYLES[color]?.active ?? SCENARIO_STYLES.cyan.active
+}
+function scenarioTextClass(id: ScenarioId) {
+  return SCENARIO_STYLES[SQL_SCENARIO_MAP[id].color]?.text ?? 'text-cyan-400'
+}
 
 const PlanNode = defineComponent({
   props: { node: Object, depth: Number },
